@@ -1,2 +1,183 @@
+Note: The following steps were tested on Windows 10 Home 64 bits, MySQL 5.7.15 and MySQL Workbench 6.3.7 CE(x86_64), Python 3.5(32 bit), PyMySQL 0.7.9
 
-[MyWiki](https://github.com/harrywang/learning_analytics.wiki.git)
+### **Create a table in database**
+* Choose the database planed to use:
+  
+  In MySQL Workbench 6.3.7, there are two ways:
+  1. find the database you want to use in the left side bar item SCHEMALS and click right button. And then choose the first item: Set as Default Schema.
+  2. Type `USE <DATABASENAME>` in the query
+* Create a table:
+  In the query, for example, we want to create a table named 'requests' using this [script](https://gist.github.com/harrywang/0ba4e8ccb062437505a5927ea1b0b84f).
+  
+
+* Import Data:
+  In the query, we can use
+
+```
+load data local infile '<filepath\\filename.txt>' into table <tablename>
+fields terminated by '<DataSeperation>' COMMENT 'The separation character between each data in a row of the text file'
+enclosed by '"' COMMENT 'View the data included in the double quotes as a single item'
+lines terminated by '<LineSeperation>' COMMENT 'The separation character between each line of the text file'
+```
+
+To load data into requests table, For example:
+
+```
+load data local infile 'C:\\Users\\MyUsername\\Downloads\\requests-sample.txt' into table requests 
+fields terminated by '\t'
+enclosed by '"'
+lines terminated by '\n'
+```
+* Use Python to load data
+
+  Some time, the data we want to import wasn't in the format that we can easy import just use SQL. Thus we may need first use Python to deal with it.
+
+  To use MySQL function in Python, we need to first import pymysql lib which can be downloaded here: https://pypi.python.org/pypi/PyMySQL
+
+  Then we need to extract and copy the folder pymysql into the Python Lib folder e.g
+  (D:\\Python\\Lib)
+
+  Now we can import and use it in Python program.
+```
+import csv
+import pymysql 
+import datetime
+
+#Load text file into list with CSV module
+with open('C:/Users/alari/Desktop/taxi-sample.txt', 'rt') as f:
+	reader = csv.reader(f, delimiter = ',', skipinitialspace=True)
+	lineData = list()
+	cols = next(reader)
+
+	for line in reader:
+		if line != []:
+			lineData.append(line)
+
+#Connect with database
+cnx = pymysql.connect(user = 'root', password = '',
+						  host = '127.0.0.1',
+						  database = 'canvas_data')
+cursor = cnx.cursor()
+
+#Writing Query to insert data
+query = ("INSERT INTO taxi_gps "
+		 "(Taxi_ID, longitude, latitude, speed, angle, time_stamp, occupied, unknow_first, unknow_second, unknow_third) "
+		 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)")
+
+#Change every item in the sub list into the correct data type and store it in a directory
+for i in range(len(lineData)):
+	taxi = (lineData[i][0], float(lineData[i][1]), float(lineData[i][2]), float(lineData[i][3]), float(lineData[i][4]), lineData[i][5], int(lineData[i][6]), int(lineData[i][7]), lineData[i][8], lineData[i][9])
+	cursor.execute(query, taxi) #Execute the Query
+
+#Commit the query
+cnx.commit()
+cnx.close()
+```
+* When combining two or more tables, sometime the column in each table that used to combine may not exactly correspond. For example, table A contains course_name while table B contains course_id. If the item is only a few(maybe less than five). You needn't add a column on table A or table B. You can just use
+```
+(A.course_name = 'first_course_name' and B.course_id = 'first_course_id') or
+(A.course_name = 'second_course_name' and B.course_id = 'second_course_id') or
+...
+```
+to finish the combination
+
+* In the taxi table, after observing the data with Taxi_ID 1375707, we can found that the last integer in the row of data may be the occupied while the second last integer should be unknow_first. Because the second last integer usually change within two or three minutes, it is no likely for a passenger just take a taxi for tow or three minutes ride. On the contrary, the last integer often changed more than 10 minutes. Thus, the last integer should be occupied and second last integer should be unknow value. 
+
+* If the data file is very big, then the best choice you have in importing may straightly use MySQL import command. Sometime, the data file may need Pre-processing, then it's not a good idea either loading whole data into your program and then writing to database or loading by lines and import to database line by line. The first method may let you run out of memory and the latter one may cost a large amount time since execute SQL will cost large resource. One of an efficient ways we use is deal with the data and write it to a new file. Then use MySQL import command to load the file.
+
+* When you have to load several files, it's a good choice to not hard code the file name, but you could use this(Python):
+```
+from sys import argv
+script, inputfile, outputfile = argv
+tempFile = open("<Output file path>" + outputfile, 'a')
+with open('<Input file path>' + inputfile, 'rt') as f:
+```
+Setting the output file's name and input file's name as inputting value, then you could write a bat file(in Windows) to execute it. Like:
+```
+...
+python C:\Users\alari\Desktop\Query.py 2014-10-24.txt workfile24.txt
+python C:\Users\alari\Desktop\Query.py 2014-10-25.txt workfile25.txt
+python C:\Users\alari\Desktop\Query.py 2014-10-26.txt workfile26.txt
+python C:\Users\alari\Desktop\Query.py 2014-10-27.txt workfile27.txt
+python C:\Users\alari\Desktop\Query.py 2014-10-28.txt workfile28.txt
+python C:\Users\alari\Desktop\Query.py 2014-10-29.txt workfile29.txt
+python C:\Users\alari\Desktop\Query.py 2014-10-30.txt workfile30.txt
+python C:\Users\alari\Desktop\Query.py 2014-10-31.txt workfile31.txt
+...
+pause
+```
+
+* When you need to minus the time stamp's hours(e.g change UTC time to local time) you can use:
+ ```
+select <TableName> date_sub(date_timecolumn, INTERVAL 4 HOUR)
+```
+
+* Use python to download all files from a single HTML page
+
+While downloading the requests data, we need to login a single webpage and click every download button about requests. It could be very annoying. A better way to finish this is to write a script that could automatically download all files for us.
+
+```
+import re
+import requests
+from bs4 import BeautifulSoup
+
+#Open the dowladed source code of HTML file
+with open('C:/Users/alari/Desktop/CanvasData.html', 'r') as myfile:
+    html = myfile.read()
+
+#Save the html file content in to a BeautifulSoup(Third module) object
+soup = BeautifulSoup(html)
+
+#Find the tag <a> in HTML source file
+for i in soup.find_all('b'):
+	if (i.text == 'requests'):
+		for j in i.next_sibling.find_all('a'):
+			#Get UEL and wirte the content into a local file 
+			url = j.get('href')
+			filename = 'D:/Data/Requests/'
+			filename += url.split("%22")[1]
+			r = requests.get(url, stream = True)
+			with open(filename, "wb") as f:
+				for chunk in r.iter_content(chunk_size = 1024):
+					if chunk:
+						f.write(chunk)
+```
+
+* Use Python to get local filename
+  After download the files, if we want to check whether we have downloaded all of them, we can compare filename in web and the filename of files that we have downloaded. To do this, we can get the local filename by:
+```
+import glob
+listing = glob.glob("fileDirectoryPath/*.fileFormat")
+```
+* UD actual calendar
+
+2014 Fall Semester: 08/26/2014 - 12/16/2014
+
+2015 Spring Semester: 02/09/2015 - 06/01/2015
+
+2015 Fall Semester: 09/01/2015 - 12/23/2015
+
+2016 Spring Semester: 02/08/2016 - 05/31/2016
+
+2016 Fall Semester: 08/30/2016 - 12/21/2016
+
+* Actual Input Data
+
+2014 Fall Semester: 06/26/2014 - 2/16/2015
+
+2015 Spring Semester: 12/09/2014 - 08/01/2015
+
+2015 Fall Semester: 07/01/2015 - 02/23/2016
+
+2016 Spring Semester: 12/08/2015 - 07/31/2016
+
+2016 Fall Semester: 06/30/2016 - 02/21/2017
+
+* Generating 2016 Fall semester treatment table:
+```
+select roster.*, assignment_dim.title, IFNULL(date_sub(assignment_dim.due_at, interval 4 hour), "")  due_at, IFNULL(date_sub(submission_dim.submitted_at, interval 4 hour), "") submitted_at, ifnull(timestampdiff(hour, submission_dim.submitted_at, assignment_dim.due_at) / 24, "") submit_time_before_due
+from roster, assignment_dim, submission_dim 
+where ((roster.Course = '16F-MISY262' and assignment_dim.course_id = 250000001328693)
+or  (roster.Course = '16F-MISY261' and assignment_dim.course_id = 250000001331906 ))
+and submission_dim.user_id = roster.id_in_canvas and submission_dim.assignment_id = assignment_dim.id
+```
